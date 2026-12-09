@@ -24,4 +24,4 @@ It is critical to distinguish **raw model inference throughput** from **end-to-e
    - At 810x1080: ~4.9 FPS.
    - At 640x640: ~15.2 FPS.
 2. **End-to-End Browser Streaming**: Includes camera capture (`captureFrameJpeg`), canvas rendering, client-to-server WebSocket network transit, server frame decoding, inference, supervision annotation, JPEG re-encoding, and client blob display.
-   - Under standard Wi-Fi / LTE connections, browser streaming typically operates at **10–12 FPS** with a frame decimation interval (`skip_interval: 2`), ensuring zero frame buildup and low latency (<100ms display latency).
+   - This report does not measure browser streaming FPS or display latency. Measure those separately across representative devices and networks before making an end-to-end performance claim.
