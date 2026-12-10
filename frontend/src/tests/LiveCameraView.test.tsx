@@ -1,8 +1,27 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { LiveCameraView } from '../components/LiveCameraView';
 
 describe('LiveCameraView Component', () => {
+  const dialogPrototype = HTMLDialogElement.prototype;
+  const originalShowModal = Object.getOwnPropertyDescriptor(dialogPrototype, 'showModal');
+  const originalClose = Object.getOwnPropertyDescriptor(dialogPrototype, 'close');
+
+  // jsdom exposes the element but does not implement modal top-layer behavior.
+  beforeAll(() => {
+    Object.defineProperties(dialogPrototype, {
+      showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+      close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+    });
+  });
+
+  afterAll(() => {
+    if (originalShowModal) Object.defineProperty(dialogPrototype, 'showModal', originalShowModal);
+    else Reflect.deleteProperty(dialogPrototype, 'showModal');
+    if (originalClose) Object.defineProperty(dialogPrototype, 'close', originalClose);
+    else Reflect.deleteProperty(dialogPrototype, 'close');
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -29,6 +48,33 @@ describe('LiveCameraView Component', () => {
     fireEvent.click(closeBtn);
 
     expect(screen.queryByText(/Vision & Pipeline Tuning/i)).toBeNull();
+  });
+
+  it('names the camera settings controls and restores keyboard focus when the dialog is cancelled', () => {
+    render(<LiveCameraView />);
+    const trigger = screen.getByRole('button', { name: 'Settings' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Vision & Pipeline Tuning' });
+    const panel = within(dialog);
+    const closeIcon = panel.getByRole('button', { name: 'Close settings dialog' });
+    const closeButton = panel.getByRole('button', { name: /^Close Settings$/ });
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(closeIcon);
+    expect(panel.getByRole('checkbox', { name: 'Multi-Object Tracking (ByteTrack)' })).toBeDefined();
+    expect(panel.getByRole('slider', { name: 'Confidence' })).toBeDefined();
+    expect(panel.getByRole('textbox', { name: 'Filter Classes' })).toBeDefined();
+
+    fireEvent.keyDown(closeIcon, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(closeButton);
+    fireEvent.keyDown(closeButton, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeIcon);
+
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('aborts WebSocket connection if camera initialization fails', async () => {

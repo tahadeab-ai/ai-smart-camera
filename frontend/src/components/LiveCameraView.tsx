@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useId, useRef, useState, useCallback } from 'react';
 import {
   AlertCircle,
   Play,
@@ -50,6 +50,40 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
   const [aspectRatio, setAspectRatio] = useState<number>(16 / 9);
   const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const settingsId = useId();
+  const settingsTriggerRef = useRef<HTMLButtonElement>(null);
+  const settingsDialogRef = useRef<HTMLDialogElement>(null);
+  const settingsCloseRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isSettingsOpen || !settingsDialogRef.current) return;
+    const dialog = settingsDialogRef.current;
+    const trigger = settingsTriggerRef.current;
+    dialog.showModal();
+    settingsCloseRef.current?.focus();
+    return () => {
+      dialog.close();
+      trigger?.focus();
+    };
+  }, [isSettingsOpen]);
+
+  const keepSettingsFocus = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+    if (event.key !== 'Tab') return;
+    // This drawer's only interactive elements are enabled native buttons and inputs.
+    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled)'
+    );
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
   const [clientDropped, setClientDropped] = useState<number>(0);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
@@ -515,7 +549,11 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
       <div className="flex items-center justify-between gap-2 px-2 pt-2.5 sm:pt-3 z-20">
         {/* Left: Settings Trigger */}
         <button
+          ref={settingsTriggerRef}
           onClick={() => setIsSettingsOpen(true)}
+          aria-label="Settings"
+          aria-haspopup="dialog"
+          aria-expanded={isSettingsOpen}
           className="flex items-center space-x-1.5 px-3.5 py-2.5 sm:py-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-800 shadow-xl backdrop-blur-md transition active:scale-95 text-xs sm:text-sm font-medium"
         >
           <Sliders className="w-4 h-4 text-sky-400" />
@@ -581,19 +619,26 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
 
       {/* Settings Bottom Sheet Drawer */}
       {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div
-            className="relative w-full max-w-xl max-h-[85vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4"
-            role="dialog"
-            aria-modal="true"
-          >
+        <dialog
+          ref={settingsDialogRef}
+          aria-labelledby={settingsId + '-title'}
+          onCancel={(event) => {
+            event.preventDefault();
+            setIsSettingsOpen(false);
+          }}
+          onKeyDown={keepSettingsFocus}
+          className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-end justify-center overflow-hidden bg-slate-950/80 p-0 backdrop-blur-sm open:flex sm:items-center sm:p-4"
+        >
+          <div className="relative w-full max-w-xl max-h-[85vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl p-5 space-y-4">
             {/* Drawer Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center space-x-2 text-white font-bold text-sm sm:text-base">
                 <Sparkles className="w-4 h-4 text-sky-400" />
-                <span>Vision & Pipeline Tuning</span>
+                <span id={settingsId + '-title'}>Vision &amp; Pipeline Tuning</span>
               </div>
               <button
+                ref={settingsCloseRef}
+                aria-label="Close settings dialog"
                 onClick={() => setIsSettingsOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
               >
@@ -669,11 +714,12 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
             <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3.5 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="font-semibold text-white block">Multi-Object Tracking (ByteTrack)</span>
+                  <label htmlFor={settingsId + '-enable-tracking'} className="font-semibold text-white block">Multi-Object Tracking (ByteTrack)</label>
                   <span className="text-[11px] text-slate-400">Keep persistent ID numbers across frames</span>
                 </div>
                 <input
                   type="checkbox"
+                  id={settingsId + '-enable-tracking'}
                   checked={config.enable_tracking ?? true}
                   onChange={(e) => handleConfigChange({ enable_tracking: e.target.checked })}
                   className="w-4 h-4 accent-sky-500 rounded cursor-pointer"
@@ -684,11 +730,12 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
                 <>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-800/60">
                     <div>
-                      <span className="text-slate-300 font-medium block">Motion Trails</span>
+                      <label htmlFor={settingsId + '-enable-trails'} className="text-slate-300 font-medium block">Motion Trails</label>
                       <span className="text-[11px] text-slate-400">Render supervision trace trajectories</span>
                     </div>
                     <input
                       type="checkbox"
+                      id={settingsId + '-enable-trails'}
                       checked={config.enable_trails ?? true}
                       onChange={(e) => handleConfigChange({ enable_trails: e.target.checked })}
                       className="w-4 h-4 accent-sky-500 rounded cursor-pointer"
@@ -698,11 +745,12 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
                   {config.enable_trails && (
                     <div className="space-y-1 pt-2 border-t border-slate-800/60">
                       <div className="flex justify-between">
-                        <span className="text-slate-400">Trail Length</span>
+                        <label htmlFor={settingsId + '-trail-length'} className="text-slate-400">Trail Length</label>
                         <span className="text-sky-400 font-mono font-bold">{config.trace_length ?? 30} frames</span>
                       </div>
                       <input
                         type="range"
+                        id={settingsId + '-trail-length'}
                         min="10"
                         max="60"
                         step="5"
@@ -721,13 +769,14 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
               {/* Confidence Slider */}
               <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3.5 space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-slate-300 font-medium">Confidence</span>
+                  <label htmlFor={settingsId + '-confidence'} className="text-slate-300 font-medium">Confidence</label>
                   <span className="text-sky-400 font-mono font-bold">
                     {Math.round(config.confidence_threshold * 100)}%
                   </span>
                 </div>
                 <input
                   type="range"
+                  id={settingsId + '-confidence'}
                   min="0.05"
                   max="0.95"
                   step="0.05"
@@ -742,13 +791,14 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
               {/* IoU Threshold Slider */}
               <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3.5 space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-slate-300 font-medium">NMS IoU</span>
+                  <label htmlFor={settingsId + '-nms-iou'} className="text-slate-300 font-medium">NMS IoU</label>
                   <span className="text-sky-400 font-mono font-bold">
                     {Math.round(config.iou_threshold * 100)}%
                   </span>
                 </div>
                 <input
                   type="range"
+                  id={settingsId + '-nms-iou'}
                   min="0.10"
                   max="0.90"
                   step="0.05"
@@ -812,10 +862,11 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
 
             {/* Section: Class Filter */}
             <div className="bg-slate-950/60 border border-slate-800/80 rounded-2xl p-3.5 space-y-2 text-xs">
-              <label className="text-slate-300 font-medium block">Filter Classes</label>
+              <label htmlFor={settingsId + '-filter-classes'} className="text-slate-300 font-medium block">Filter Classes</label>
               <div className="flex space-x-2">
                 <input
                   type="text"
+                  id={settingsId + '-filter-classes'}
                   placeholder="e.g. person, car, dog"
                   value={filterClassInput}
                   onChange={(e) => setFilterClassInput(e.target.value)}
@@ -838,6 +889,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
                     >
                       <span>{cls}</span>
                       <button
+                        aria-label={`Remove ${cls} filter`}
                         onClick={() =>
                           handleConfigChange({
                             filter_classes: config.filter_classes.filter((c) => c !== cls),
@@ -863,7 +915,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
