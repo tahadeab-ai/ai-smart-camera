@@ -44,11 +44,17 @@ export const App: React.FC = () => {
   const checkBackend = useCallback(async () => {
     try {
       await ApiClient.getHealth();
-      setIsBackendReady(true);
+    } catch {
+      setIsBackendReady(false);
+      return;
+    }
+
+    setIsBackendReady(true);
+    try {
       const models = await ApiClient.getModels();
       setActiveModel(models.active_model);
     } catch {
-      setIsBackendReady(false);
+      // Keep the last known model when the catalog is unavailable.
     }
   }, []);
 

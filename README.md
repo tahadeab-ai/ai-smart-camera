@@ -17,7 +17,7 @@
 
 **AI Smart Camera v0.2.2** is an enterprise-grade, edge-ready Computer Vision web application delivering real-time object detection, classification, annotation, and counting. 
 
-Engineered with a **FastAPI backend**, an interactive **React 18 + TypeScript + Vite frontend**, and a low-latency **WebSocket streaming protocol**, the application runs edge computer vision models directly in any browser—supporting mobile phone cameras (with rear/front lens hardware switching) and desktop webcams over public HTTPS tunnels without installing local dependencies.
+The **React 18 + TypeScript + Vite** frontend captures frames from a compatible mobile or desktop browser and sends them over a **WebSocket** to the **FastAPI** server for model inference. Camera access requires browser permission and a secure context (HTTPS or localhost).
 
 ### v0.2.2 Security & Correctness Upgrades
 - 🔒 **Strict Ticket-Only WebSocket Auth**: Permanent token query parameter fallback completely eliminated; single-use, 30s TTL cryptographically secure tickets required.

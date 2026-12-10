@@ -23,8 +23,7 @@ export const VideoAnalysisView: React.FC = () => {
           </h2>
 
           <p className="text-slate-400 text-sm sm:text-base max-w-xl mx-auto mb-8 leading-relaxed">
-            AI Smart Camera is focused on ultra-low-latency live camera streaming in v0.3.0. 
-            Batch video file processing with multi-camera ingest, long-range trajectory analytics, and exportable annotated video MP4 files is scheduled for the upcoming <strong className="text-slate-200">v0.4.0</strong> release.
+            Batch video processing is planned. The features below are roadmap items and are currently unavailable.
           </p>
 
           {/* Planned Features Grid */}

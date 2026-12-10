@@ -1,13 +1,19 @@
 # AI Vision Control Center – Design System (v0.3.0)
 
+The [desktop and mobile screenshots](../assets/screenshots/v0.3.0/) are existing
+design references. This integration did not reproduce those captures or verify
+layout across viewports, keyboard navigation, screen reader behavior, contrast,
+or touch target sizes. HUD values below are examples. Batch video processing is
+roadmap content, and the system view displays the active device.
+
 ## 1. Overview & Visual Philosophy
 The **AI Vision Control Center** is a mobile-first, professional Computer Vision operational dashboard designed for low cognitive load and maximum feed clarity. It shifts the primary focal point from bulky dashboard cards directly to the real-time camera feed and analysis canvas.
 
 ### Core Principles
 - **Video Feed Primacy:** The camera feed is the dominant screen element across portrait and landscape orientations.
 - **Floating Translucent HUD:** Essential metrics (FPS, Latency, Queue Dwell, Class Counts) float over the feed with frosted glass backgrounds (`backdrop-blur-md`), preserving viewport area.
-- **Ergonomic Touch Targets:** All touch targets on mobile conform to min 44x44px hitboxes with responsive bottom drawer access for secondary settings.
-- **High-Contrast Dark Theme:** Dark obsidian surfaces (`#090d16` to `#1e293b`) maintain high contrast against neon detection bounding boxes and tracking trails.
+- **Ergonomic Touch Targets:** Aim for 44×44 px touch targets and use the bottom drawer for secondary settings.
+- **High-Contrast Dark Theme:** Dark obsidian surfaces (`#090d16` to `#1e293b`) are intended to keep detection boxes and tracking trails visible.
 
 ---
 
