@@ -1,188 +1,93 @@
-# 👁️ AI Smart Camera
-### Real-Time Computer Vision Platform | FastAPI + React 18 + YOLO & Supervision
+# AI Smart Camera
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tahadeab-ai/ai-smart-camera/blob/main/notebooks/01_ai_smart_camera_colab.ipynb)
-[![CI Pipeline](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/ci.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/ci.yml)
-[![Docker Build & Runtime](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml)
-[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg)](https://fastapi.tiangolo.com/)
-[![React 18](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-61dafb.svg)](https://react.dev/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![Model-YOLOv8](https://img.shields.io/badge/Model-YOLOv8%20%7C%20YOLO11-orange.svg)](https://docs.ultralytics.com/)
-[![Supervision](https://img.shields.io/badge/Vision-Roboflow%20Supervision-green.svg)](https://supervision.roboflow.com/)
+AI Smart Camera is a browser-based object detection and counting project. A React dashboard captures camera frames or accepts an uploaded image; a FastAPI service runs YOLO inference and returns annotated imagery and detection metadata. The model runs on the server, not on the phone or in the browser.
 
----
+[![CI](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/ci.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/ci.yml)
+[![Docker runtime checks](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tahadeab-ai/ai-smart-camera/blob/main/notebooks/01_ai_smart_camera_colab.ipynb)
+[![Project license: MIT](https://img.shields.io/badge/Project%20license-MIT-yellow.svg)](LICENSE)
 
-## 1. Project Introduction
+## What you can do
 
-**AI Smart Camera v0.2.2** is an enterprise-grade, edge-ready Computer Vision web application delivering real-time object detection, classification, annotation, and counting. 
+- **Live Camera:** Start a session from a browser, adjust capture size, model input size, frame skipping, and detection thresholds, and view annotated frames and counts. Use ByteTrack for persistent object IDs within a session. Where the browser supports it, switch between front and rear cameras.
+- **Image Analysis:** Upload a JPEG, PNG, or WebP image, compare the input with the annotations, and export detection results as JSON.
+- **System information:** Check service health, the active model, and runtime details. The model manifest lists YOLOv8n and YOLO11n weights with their upstream sources and expected SHA-256 hashes.
 
-The **React 18 + TypeScript + Vite** frontend captures frames from a compatible mobile or desktop browser and sends them over a **WebSocket** to the **FastAPI** server for model inference. Camera access requires browser permission and a secure context (HTTPS or localhost).
-
-### v0.2.2 Security & Correctness Upgrades
-- 🔒 **Strict Ticket-Only WebSocket Auth**: Permanent token query parameter fallback completely eliminated; single-use, 30s TTL cryptographically secure tickets required.
-- 🛡️ **Strict WebSocket Origin Policy**: Wildcard CORS origins rejected for authenticated deployments; Origin headers strictly enforced by default.
-- 📸 **Real Hardware Camera Switching**: Full 9-step asynchronous hardware transition in `useCamera`, pausing frames, cleanly terminating old tracks, clearing references, acquiring new stream, and waiting for video readiness.
-- 🛑 **ASGI Body Limits & Pre-Decode Pillow Inspection**: Early ASGI-level body rejection (20MB) and Pillow header inspection verifying image dimensions and pixel count (<= 16MP) before allocating raster OpenCV buffers.
-- ⏱️ **WebSocket Frame Size Bounds**: Maximum WebSocket frame size enforced (2MB) with JPEG magic byte validation prior to inference.
-- 🎛️ **Rate Limiter Memory Bounds & Trusted Proxy**: Bounded storage capacity (`max_tracked_clients=10000`) with stale entry eviction; `X-Forwarded-For` parsed only from configured `trusted_proxies`.
-- 📦 **Strict Dependency Locking**: Enforced `npm ci` without unpinned fallbacks in Docker and CI workflows.
-
----
-
-## 2. Architecture & Design Principles
-
-The application decouples presentation, video streaming, computer vision, and deep learning into a clean three-layer architecture:
+## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Browser["Mobile / Desktop Browser"]
-        ReactApp["React 18 + TypeScript SPA"]
-        CamHook["useCamera (MediaDevices)"]
-        WSHook["useWebSocket (Binary Frames)"]
-    end
-
-    subgraph Backend["FastAPI Backend (:7860)"]
-        FastAPIApp["FastAPI Server"]
-        AuthRouter["Auth Router (/ws-ticket)"]
-        WSEndpoint["WebSocket (/api/v1/stream)"]
-        RESTEndpoints["REST API (/api/v1/)"]
-        StaticSPA["Single-Origin SPA Mount"]
-    end
-
-    subgraph Service["Application Services"]
-        TicketMgr["TicketManager (In-Memory)"]
-        RateLimiter["RateLimiter (Sliding Window)"]
-        StreamMgr["StreamManager & Session State"]
-        CameraSvc["CameraService (Thread-Safe)"]
-    end
-
-    subgraph Vision["Computer Vision Pipeline"]
-        Inference["InferenceEngine (PyTorch YOLO)"]
-        Detector["ObjectDetector (Supervision)"]
-        Annotator["VisionAnnotator (Box & Label)"]
-        Counter["ObjectCounter (Tally & Stats)"]
-    end
-
-    CamHook --> WSHook
-    ReactApp --> AuthRouter
-    AuthRouter --> TicketMgr
-    AuthRouter --> RateLimiter
-    WSHook <== "Binary JPEG + JSON Metadata" ==> WSEndpoint
-    WSEndpoint --> TicketMgr
-    ReactApp <== "REST / OpenAPI" ==> RESTEndpoints
-    ReactApp <== "HTML5 SPA" ==> StaticSPA
-
-    WSEndpoint --> StreamMgr
-    RESTEndpoints --> RateLimiter
-    RESTEndpoints --> CameraSvc
-    StreamMgr --> CameraSvc
-
-    CameraSvc --> Inference
-    Inference --> Detector
-    Detector --> Annotator
-    Detector --> Counter
+    Browser["Browser: React, TypeScript, MediaDevices"]
+    API["FastAPI: REST, single-use WebSocket tickets, SPA"]
+    Stream["Stream worker: bounded input queue and session tracker"]
+    Vision["YOLO inference and Supervision annotations"]
+    Browser <-->|"HTTP: health, images, and ticket requests"| API
+    Browser <-->|"WebSocket: JPEG frames and detection metadata"| Stream
+    API --> Vision
+    API --> Stream
+    Stream --> Vision
 ```
 
----
+The backend favors the latest frame instead of letting a queue of old frames grow. Upload and WebSocket frame limits, origin checks, and bounded rate limiting are documented in the [threat model](docs/security.md). The browser sends image data to the server hosting the app. Use synthetic or non-sensitive inputs on a shared runtime.
 
-## 3. Key Features
+## Quickstart
 
-- 📹 **Real-Time WebSocket Streaming (`/api/v1/stream`)**: Sub-20ms bi-directional communication protocol streaming binary JPEG frames paired with synchronized JSON telemetry.
-- 📱 **Mobile Camera Flipping**: One-tap toggle between selfie webcam (`user`) and high-definition smartphone rear lens (`environment`) with clean track disposal.
-- 🔄 **Flicker-Free Frame Decimation**: Resolved frame-skipping flickering via per-session state caching in `StreamManager`. Skipped frames re-annotate in <1ms without dropping bounding boxes or counts to zero.
-- 🖼️ **Hardened Static Image Analysis**: Upload JPEG, PNG, or WebP images up to 20MB with magic byte validation, dimension limits, side-by-side comparison, and JSON results export.
-- ⚙️ **Thread-Safe Model Switcher**: Dynamic runtime reloading between YOLOv8n and YOLO11n without service restarts.
-- 🎫 **Single-Use WebSocket Tickets**: Ephemeral 32-byte ticket authentication protecting WebSocket streams.
-- 🐳 **Multi-Stage Docker Architecture**: Production Node.js 20 build stage compiled into a single-origin Python 3.11-slim container.
+### Google Colab
 
----
+Open the [Colab notebook](https://colab.research.google.com/github/tahadeab-ai/ai-smart-camera/blob/main/notebooks/01_ai_smart_camera_colab.ipynb) and review the setup cells before running them. The notebook builds the web UI, starts FastAPI, and can create a temporary public HTTPS tunnel. Use a fresh access token if you enable the tunnel, do not share it, and stop the runtime when finished. See the [deployment guide](docs/deployment.md) for setup details.
 
-## 4. API Specification & Endpoints
+### Docker in an isolated environment
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/v1/health/live` | Kubernetes/Docker liveness probe |
-| `GET` | `/api/v1/health/ready` | Readiness probe (verifies model readiness) |
-| `GET` | `/api/v1/system/info` | Hardware telemetry, CUDA status, and active streams |
-| `GET` | `/api/v1/models` | List supported models and active state |
-| `POST` | `/api/v1/models/switch` | Thread-safe active model reloading |
-| `POST` | `/api/v1/auth/ws-ticket` | Issue single-use 30s ticket for WebSocket streaming |
-| `POST` | `/api/v1/detect/image` | Hardened image detection with chunked streaming and dimension bounds |
-| `WS` | `/api/v1/stream` | Real-time bi-directional camera streaming with ticket auth |
-| `GET` | `/docs` | Interactive Swagger OpenAPI documentation |
-
----
-
-## 5. Quickstart: Google Colab (Zero Local Setup)
-
-Run the entire application remotely in Google Colab with GPU or CPU acceleration:
-
-1. Open the [Official Interactive Notebook](https://colab.research.google.com/github/tahadeab-ai/ai-smart-camera/blob/main/notebooks/01_ai_smart_camera_colab.ipynb).
-2. Run Section 1–8 to build the React frontend and initialize the FastAPI backend.
-3. Run Section 9 to generate a public Cloudflare Quick Tunnel (`https://*.trycloudflare.com`).
-4. Open the generated HTTPS URL on your smartphone or desktop to test live camera streaming.
-
----
-
-## 6. Docker Deployment
-
-Deploy the single-origin containerized microservice:
+Run these commands from the repository root on a development or cloud host you control. The loopback port binding avoids exposing the default unauthenticated configuration to the network.
 
 ```bash
-# Build multi-stage image
-docker build -t ai-smart-camera:0.2.2 .
-
-# Run container
-docker run -d -p 7860:7860 --name ai-smart-camera ai-smart-camera:0.2.2
-
-# Verify health
-curl http://localhost:7860/api/v1/health/live
-
-# Access in browser
-open http://localhost:7860/
+docker build -t ai-smart-camera:dev .
+docker run --rm -p 127.0.0.1:7860:7860 ai-smart-camera:dev
 ```
 
-Or with Docker Compose:
+In a separate terminal, check the service and model readiness:
 
 ```bash
-docker compose up -d
+curl -fsS http://localhost:7860/api/v1/health/live
+curl -fsS http://localhost:7860/api/v1/health/ready
 ```
 
----
+Open [http://localhost:7860](http://localhost:7860) in a browser on the same host. Camera access requires browser permission and a secure context (HTTPS or localhost). Model files may be downloaded from the upstream manifest source on first start; see [models/README.md](models/README.md) for cache and weight details. A remote browser needs an authorized HTTPS connection to the app rather than its own localhost.
 
-## 7. Automated Testing & Verification
+| Setting | Purpose |
+| --- | --- |
+| `MODEL_NAME` | Select a model from [models/manifest.yaml](models/manifest.yaml); the default is `yolov8n`. |
+| `MODEL_CACHE_DIR` | Set the directory for model files. |
+| `ACCESS_TOKEN`, `CORS_ORIGINS` | Require a token for protected endpoints and list allowed browser origins as a JSON array, for example `["https://camera.example.invalid"]`. Do not use the default unauthenticated configuration on a public host. |
+| `MAX_UPLOAD_SIZE_MB`, `MAX_WS_FRAME_SIZE_MB` | Bound the size of image requests and individual stream frames. |
 
-The test suite validates the entire application stack:
+The live probe indicates that the server responds; the ready probe checks model availability. Open `/docs` for Swagger or `/redoc` for ReDoc.
 
-```bash
-# Run backend unit and integration tests with coverage
-pytest -v tests/ --cov=app --cov-report=term-missing
+## API overview
 
-# Run frontend Vitest test suite
-cd frontend && npm test
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/health/live`, `/api/v1/health/ready` | Server liveness and model readiness |
+| GET | `/api/v1/system/version`, `/api/v1/system/info` | Runtime version and system information |
+| GET, POST | `/api/v1/models`, `/api/v1/models/switch` | List models or switch the active model, respectively |
+| POST | `/api/v1/detect/image` | Detect objects in an uploaded image |
+| POST | `/api/v1/auth/ws-ticket` | Obtain a short-lived, single-use stream ticket |
+| WebSocket | `/api/v1/stream` | Exchange camera frames, annotated images, and stream metadata |
 
-# Lint codebase with Ruff
-ruff check .
+## Verification and limits
 
-# Benchmark pipeline
-python benchmarks/benchmark.py --model yolov8n --device cpu --runs 30
-```
+| Check | Evidence and scope |
+| --- | --- |
+| Automated build and tests | [Backend and frontend CI](https://github.com/tahadeab-ai/ai-smart-camera/actions/runs/48572725609) and [CPU Docker smoke test](https://github.com/tahadeab-ai/ai-smart-camera/actions/runs/48572725324) passed on merged commit `978d874`. The container smoke test checks service readiness and endpoint responses, not camera throughput. |
+| Settings UI | [PR #6](https://github.com/tahadeab-ai/ai-smart-camera/pull/6) was checked in native headless Chromium with desktop and mobile-emulated viewports and the stream off. Keyboard opening, focus cycling, Escape, and both close controls were verified. This does not establish physical-device zoom, screen-reader support, or camera performance. |
+| Performance | The [streaming baseline](docs/performance/baseline_v0.3.0.md) distinguishes offline fixture checks and historical model-only benchmarks from end-to-end browser FPS and latency, which are not established for the current integration. Performance varies with the hardware and network, model and input size, and capture settings. |
 
----
+The current branch is an integration build and reports version `0.2.2`; it is not a new tagged release. See [GitHub Releases](https://github.com/tahadeab-ai/ai-smart-camera/releases) for published versions and the [changelog](CHANGELOG.md) for recorded changes.
 
-## 8. Documentation Suite
+## Development and contributions
 
-- [Architecture Guide](docs/architecture.md)
-- [Security Architecture & Threat Model](docs/security.md)
-- [Engineering Audit v0.2.1](docs/audit_v0.2.1.md)
-- [Reproducibility Guide](docs/reproducibility.md)
-- [Benchmark Methodology & Results](docs/benchmark_methodology.md)
-- [Model Card & Licensing](docs/model_card.md)
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and change review. Read the [architecture guide](docs/architecture.md), [reproducibility guide](docs/reproducibility.md), and [model card](docs/model_card.md) for design decisions and constraints. Contribution credit is recorded in [the repository's Git history](https://github.com/tahadeab-ai/ai-smart-camera/graphs/contributors).
 
----
+## Licensing
 
-## 9. License
-
-This project is open-source under the [MIT License](LICENSE). 
-YOLO weights are loaded dynamically from official sources under their respective upstream licenses ([AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)).
+This repository's project-authored software is provided under the [MIT License](LICENSE). Third-party libraries, model weights, and the artifacts built with them have separate terms. In particular, the manifest identifies the Ultralytics weights as AGPL-3.0; the repository's MIT license does not relicense them. See the [license notices](LICENSE), [model manifest](models/manifest.yaml), and [model card](docs/model_card.md).
