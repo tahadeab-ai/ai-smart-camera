@@ -22,17 +22,43 @@ jobs:
         run: |
           docker build -t ai-smart-camera:0.2.2 .
 
+      - name: Stage Verified CPU Smoke Weights
+        shell: bash
+        run: |
+          # Match the stock yolov8n entry in models/manifest.yaml.
+          source_url=https://github.com/ultralytics/assets/releases/download/v8.2.0/yolov8n.pt
+          expected_size=6549796
+          expected_sha256=f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36
+          weights_dir=$(mktemp -d "$RUNNER_TEMP/ai-cam-weights.XXXXXX")
+          weights_file="$weights_dir/yolov8n.pt"
+
+          # Bound the transfer and keep a one-byte overflow sentinel even without Content-Length.
+          curl -q --fail --silent --show-error --location --max-redirs 3 \
+            --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 \
+            --max-filesize "$expected_size" "$source_url" \
+            | head -c "$((expected_size + 1))" > "$weights_file"
+          if [ "$(wc -c < "$weights_file")" -ne "$expected_size" ]; then
+            echo "Unexpected yolov8n.pt size" >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "$expected_sha256" "$weights_file" | sha256sum --check --strict
+          chmod 0444 "$weights_file"
+          chmod 0755 "$weights_dir"
+          printf 'SMOKE_WEIGHTS_DIR=%s\n' "$weights_dir" >> "$GITHUB_ENV"
+
       - name: Start Container in Background
         run: |
           docker run -d \
             --name ai-cam-test \
-            -p 7860:7860 \
-            -e APP_HOST=0.0.0.0 \
+            --network none \
+            --mount "type=bind,src=$SMOKE_WEIGHTS_DIR,dst=/app/models/weights,readonly" \
+            -e APP_HOST=127.0.0.1 \
             -e APP_PORT=7860 \
             -e MODEL_NAME=yolov8n \
             -e DEVICE=cpu \
+            -e YOLO_OFFLINE=true \
             -e LOG_LEVEL=DEBUG \
-            ai-smart-camera:0.2.2
+            ai-smart-camera:0.2.2 --host 127.0.0.1 --port 7860
 
       - name: Await Service Readiness
         run: |
@@ -44,7 +70,7 @@ jobs:
               docker logs ai-cam-test
               exit 1
             fi
-            if curl -s -f http://localhost:7860/api/v1/health/live > /dev/null; then
+            if docker exec ai-cam-test curl -s -f --max-time 5 http://127.0.0.1:7860/api/v1/health/live > /dev/null; then
               echo "Server liveness probe passed after ${i} checks."
               exit 0
             fi
@@ -56,28 +82,28 @@ jobs:
 
       - name: Test Liveness Probe (/api/v1/health/live)
         run: |
-          curl -s -f -v http://localhost:7860/api/v1/health/live
+          docker exec ai-cam-test curl -s -f --max-time 5 -v http://127.0.0.1:7860/api/v1/health/live
 
       - name: Test Readiness Probe (/api/v1/health/ready)
         run: |
-          curl -s -f -v http://localhost:7860/api/v1/health/ready
+          docker exec ai-cam-test curl -s -f --max-time 5 -v http://127.0.0.1:7860/api/v1/health/ready
 
       - name: Test Models Endpoint (/api/v1/models)
         run: |
-          curl -s -f -v http://localhost:7860/api/v1/models
+          docker exec ai-cam-test curl -s -f --max-time 5 -v http://127.0.0.1:7860/api/v1/models
 
       - name: Test WebSocket Ticket Issuance (/api/v1/auth/ws-ticket)
         run: |
-          TICKET_RESP=$(curl -s -f -X POST http://localhost:7860/api/v1/auth/ws-ticket)
+          TICKET_RESP=$(docker exec ai-cam-test curl -s -f --max-time 5 -X POST http://127.0.0.1:7860/api/v1/auth/ws-ticket)
           echo "$TICKET_RESP" | grep -q "ticket" && echo "WS ticket issued successfully."
 
       - name: Test OpenAPI Swagger Documentation (/docs)
         run: |
-          curl -s -f -v http://localhost:7860/docs
+          docker exec ai-cam-test curl -s -f --max-time 5 -v http://127.0.0.1:7860/docs
 
       - name: Test React SPA Frontend Root (/)
         run: |
-          HTML_OUTPUT=$(curl -s -f http://localhost:7860/)
+          HTML_OUTPUT=$(docker exec ai-cam-test curl -s -f --max-time 5 http://127.0.0.1:7860/)
           echo "$HTML_OUTPUT" | grep -q "AI Smart Camera" && echo "Frontend served successfully."
 
       - name: Verify Container Application Logs
