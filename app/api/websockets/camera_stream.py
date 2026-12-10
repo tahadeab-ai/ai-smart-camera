@@ -194,6 +194,8 @@ async def websocket_camera_stream(
                         )
 
                     elif msg_type == "reset_tracker":
+                        request_id = payload.get("request_id")
+
                         # 1. Drain pending unstarted input frames and unwritten outputs
                         _drain_queues()
 
@@ -203,10 +205,11 @@ async def websocket_camera_stream(
                         # 3. Drain again in case a worker completed during the reset call
                         _drain_queues()
 
-                        # 4. Immediate acknowledgment guaranteeing stale results cannot be emitted
-                        await _send_control_text(
-                            json.dumps({"type": "reset_tracker_ack", "status": "ok"})
-                        )
+                        # 4. Acknowledge the reset under the shared write lock
+                        ack_payload = {"type": "reset_tracker_ack", "status": "ok"}
+                        if request_id is not None:
+                            ack_payload["request_id"] = request_id
+                        await _send_control_text(json.dumps(ack_payload))
 
                     elif msg_type == "ping":
                         await _send_control_text(json.dumps({"type": "pong"}))
@@ -325,13 +328,11 @@ async def websocket_camera_stream(
         while True:
             metadata, annotated_jpeg, frame_id, epoch = await output_queue.get()
             try:
-                # Discard stale pre-reset frame
-                if session.reset_epoch != epoch:
-                    continue
-
-                # Atomic write of metadata and paired annotated JPEG frame
+                # Recheck the epoch after waiting for the shared write lock.
                 async with ws_write_lock:
-                    # 1. Send JSON telemetry
+                    if session.reset_epoch != epoch:
+                        continue
+                    # Send metadata and its annotated JPEG under the same lock.
                     await websocket.send_text(json.dumps(metadata))
                     # 2. Send paired annotated binary frame if enabled
                     if annotated_jpeg is not None and session.config.return_annotated_frame:

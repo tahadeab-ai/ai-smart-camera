@@ -4,6 +4,7 @@ import io
 import json
 import struct
 import time
+from threading import Event
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -142,6 +143,7 @@ def test_websocket_stream_flow(mock_ws_service):
         assert resp_frame_id == frame_id
         resp_jpeg = binary_resp[4:]
         assert resp_jpeg[:2] == b"\xff\xd8"
+        ws.close()
 
 
 def test_websocket_ticket_single_use(mock_ws_service, monkeypatch):
@@ -158,6 +160,7 @@ def test_websocket_ticket_single_use(mock_ws_service, monkeypatch):
         ws.send_text(json.dumps({"type": "ping"}))
         pong = json.loads(ws.receive_text())
         assert pong["type"] == "pong"
+        ws.close()
 
     # Second connection reusing the same ticket must be rejected with 1008
     with pytest.raises(WebSocketDisconnect) as excinfo:
@@ -233,6 +236,7 @@ def test_websocket_origin_validation(mock_ws_service, monkeypatch):
         ws.send_text(json.dumps({"type": "ping"}))
         pong = json.loads(ws.receive_text())
         assert pong["type"] == "pong"
+        ws.close()
 
 
 def test_websocket_rejects_missing_origin_by_default(mock_ws_service, monkeypatch):
@@ -277,6 +281,7 @@ def test_websocket_frame_size_limit(mock_ws_service, monkeypatch):
         resp = json.loads(resp_text)
         assert resp["type"] == "error"
         assert "exceeds" in resp["message"]
+        ws.close()
 
 
 def test_websocket_rejects_non_jpeg_frame(mock_ws_service):
@@ -292,6 +297,7 @@ def test_websocket_rejects_non_jpeg_frame(mock_ws_service):
         resp = json.loads(resp_text)
         assert resp["type"] == "error"
         assert "JPEG" in resp["message"]
+        ws.close()
 
 
 def test_websocket_concurrency_limit_exceeded(mock_ws_service, monkeypatch):
@@ -302,7 +308,7 @@ def test_websocket_concurrency_limit_exceeded(mock_ws_service, monkeypatch):
 
     with client.websocket_connect(
         "/api/v1/stream", headers={"Origin": VALID_ORIGIN}
-    ):
+    ) as ws1:
         # Second simultaneous connection exceeds limit of 1
         with pytest.raises(WebSocketDisconnect) as excinfo:
             with client.websocket_connect(
@@ -310,3 +316,40 @@ def test_websocket_concurrency_limit_exceeded(mock_ws_service, monkeypatch):
             ):
                 pass
         assert excinfo.value.code == 1013
+        ws1.close()
+
+
+def test_reset_acknowledges_request_and_discards_in_flight_frame(mock_ws_service):
+    """A reset acknowledges its request and suppresses the pre-reset result."""
+    started = Event()
+    release = Event()
+    predict = mock_ws_service.inference_engine.predict
+    result = predict.return_value
+
+    def blocked_prediction(**kwargs):
+        if not started.is_set():
+            started.set()
+            if not release.wait(timeout=5):
+                raise TimeoutError("The test did not release synthetic inference")
+        return result
+
+    predict.side_effect = blocked_prediction
+    jpeg = create_test_jpeg_bytes()
+    client = TestClient(app)
+    with client.websocket_connect("/api/v1/stream", headers={"Origin": VALID_ORIGIN}) as ws:
+        try:
+            ws.send_json({"type": "config", "enable_tracking": False})
+            assert ws.receive_json()["type"] == "config_ack"
+            ws.send_bytes(struct.pack("!I", 101) + jpeg)
+            assert started.wait(timeout=5)
+            ws.send_json({"type": "reset_tracker", "request_id": "reset-1"})
+            assert ws.receive_json() == {
+                "type": "reset_tracker_ack", "request_id": "reset-1", "status": "ok"
+            }
+        finally:
+            release.set()
+
+        ws.send_bytes(struct.pack("!I", 102) + jpeg)
+        metadata = ws.receive_json()
+        assert (metadata["type"], metadata["frame_id"]) == ("detection", 102)
+        assert struct.unpack("!I", ws.receive_bytes()[:4])[0] == 102
