@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { ImageAnalysisView } from '../components/ImageAnalysisView';
 import { ApiClient } from '../api/client';
 import { ImageDetectionResponse } from '../types';
@@ -7,6 +7,59 @@ import { ImageDetectionResponse } from '../types';
 describe('ImageAnalysisView Component', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['response', 'error'])('ignores a stale inference %s after replacing the image', async (outcome) => {
+    const makeResult = (image: string): ImageDetectionResponse => ({
+      latency_ms: 1,
+      model_name: 'test',
+      device: 'cpu',
+      image_width: 10,
+      image_height: 10,
+      stats: { total_count: 0, class_counts: {} },
+      annotated_image: `data:image/jpeg;base64,${image}`,
+      detections: [],
+    });
+    let resolveFirst!: (result: ImageDetectionResponse) => void;
+    let rejectFirst!: (error: Error) => void;
+    let resolveSecond!: (result: ImageDetectionResponse) => void;
+    const first = new Promise<ImageDetectionResponse>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
+    });
+    const second = new Promise<ImageDetectionResponse>((resolve) => { resolveSecond = resolve; });
+    const detect = vi.spyOn(ApiClient, 'detectImage')
+      .mockImplementationOnce(() => first)
+      .mockImplementationOnce(() => second);
+
+    const { container } = render(<ImageAnalysisView />);
+    const select = async (name: string) => {
+      const input = container.querySelector('input[type="file"]')!;
+      fireEvent.change(input, { target: { files: [new File(['fixture'], name, { type: 'image/jpeg' })] } });
+      await screen.findByText(name);
+      fireEvent.click(screen.getByRole('button', { name: /Run Object Detection/i }));
+    };
+
+    await select('first.jpg');
+    fireEvent.click(screen.getByRole('button', { name: 'Change Image' }));
+    await select('second.jpg');
+    expect(detect).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      if (outcome === 'response') resolveFirst(makeResult('stale'));
+      else rejectFirst(new Error('stale-error'));
+    });
+    expect((screen.getByRole('button', { name: /Running YOLO Inference/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Detection Summary/i)).toBeNull();
+    expect(screen.queryByText(/stale-error/i)).toBeNull();
+
+    await act(async () => { resolveSecond(makeResult('current')); });
+    expect(await screen.findByText(/Detection Summary/i)).toBeDefined();
+    expect(screen.getByAltText('Object Detection View').getAttribute('src')).toBe('data:image/jpeg;base64,current');
   });
 
   it('renders upload dropzone initially', () => {
