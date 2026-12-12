@@ -17,6 +17,7 @@ import { ImageDetectionResponse } from '../types';
 
 export const ImageAnalysisView: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageRevision = useRef(0);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -37,14 +38,18 @@ export const ImageAnalysisView: React.FC = () => {
       setError('Please upload a valid image file (JPEG, PNG, WebP).');
       return;
     }
+    const revision = ++imageRevision.current;
+    setIsLoading(false);
     setError(null);
     setSelectedFile(file);
+    setPreviewUrl(null);
+    setNaturalSize({ width: 0, height: 0 });
     setResult(null);
     setSelectedDetectionIndex(null);
 
     const reader = new FileReader();
     reader.onload = () => {
-      setPreviewUrl(reader.result as string);
+      if (revision === imageRevision.current) setPreviewUrl(reader.result as string);
     };
     reader.readAsDataURL(file);
   };
@@ -58,6 +63,7 @@ export const ImageAnalysisView: React.FC = () => {
 
   const handleRunInference = async () => {
     if (!selectedFile) return;
+    const revision = imageRevision.current;
     setIsLoading(true);
     setError(null);
     setSelectedDetectionIndex(null);
@@ -74,12 +80,14 @@ export const ImageAnalysisView: React.FC = () => {
         iouThreshold,
         filterClasses.length > 0 ? filterClasses : undefined
       );
-      setResult(data);
+      if (revision === imageRevision.current) setResult(data);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setError(`Detection failed: ${msg}`);
+      if (revision === imageRevision.current) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(`Detection failed: ${msg}`);
+      }
     } finally {
-      setIsLoading(false);
+      if (revision === imageRevision.current) setIsLoading(false);
     }
   };
 
@@ -145,6 +153,10 @@ export const ImageAnalysisView: React.FC = () => {
                 <div className="flex items-center space-x-2">
                   <button
                     onClick={() => {
+                      ++imageRevision.current;
+                      setIsLoading(false);
+                      setError(null);
+                      setNaturalSize({ width: 0, height: 0 });
                       setSelectedFile(null);
                       setPreviewUrl(null);
                       setResult(null);
