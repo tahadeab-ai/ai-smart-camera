@@ -11,7 +11,6 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from playwright.async_api import async_playwright
-
 from shape_loopback_stream import run
 
 INSTRUMENT = """

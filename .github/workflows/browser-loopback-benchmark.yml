@@ -40,14 +40,23 @@ jobs:
         working-directory: frontend
         run: npm ci && npm run build
       - name: Install benchmark-only dependencies
-        run: pip install 'aiohttp>=3.11,<4' 'playwright>=1.51,<2'
+        run: pip install 'aiohttp==3.14.5' 'playwright==1.66.0'
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p'
       - name: Compare normal and constrained loopback profiles
         run: |
-          chrome="$(command -v google-chrome || command -v chromium)"
-          command -v ffmpeg >/dev/null
-          "$chrome" --version
-          python -m pip show aiohttp playwright | grep -E '^(Name|Version):'
-          python scripts/benchmark_browser_transport.py --chromium "$chrome" | tee browser-loopback-report.txt
+          if chrome="$(command -v google-chrome || command -v chromium)" && "$chrome" --version; then
+            python scripts/benchmark_browser_transport.py --chromium "$chrome" | tee browser-loopback-report.txt
+          else
+            echo 'System Chromium unavailable; installing Playwright headless Chromium.'
+            python -m playwright install --with-deps --only-shell chromium
+            python scripts/benchmark_browser_transport.py | tee browser-loopback-report.txt
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: browser-loopback-report
