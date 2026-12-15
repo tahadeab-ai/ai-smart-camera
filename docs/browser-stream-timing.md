@@ -38,3 +38,33 @@ and should not be exposed through a tunnel. For a transport-only probe use
 `scripts/verify_live_streaming_perf.py` with the configured test access token
 in its environment; it does not measure browser decoding. For the browser
 run, use synthetic fake-camera media and record the app telemetry separately.
+
+
+## Automated browser comparison (synthetic fixture)
+
+The workflow `Browser loopback transport benchmark` builds the real frontend
+and drives it in headless Chromium at 390 × 844. The camera input is a synthetic
+FFmpeg test pattern (640 × 480, 15 fps), not a physical camera. A loopback
+WebSocket fixture echoes the same JPEG with its frame ID and synthetic
+metadata, after a fixed 20 ms delay, with a one-slot latest-frame queue.
+It does **not** run YOLO, encode server annotations, or recreate cellular radio
+behavior. Do not cite its measurements as inference time, mobile device
+performance or physical screen refresh.
+
+For each profile it runs three fresh browser contexts, each measuring eight
+seconds from the first send. It reports matched metadata and decoded JPEGs within
+the fixed window, decoded FPS, median upload payload size, and p50/p95
+send-to-metadata and send-to-decode latency. Frames that finish after the
+window are not timed, so compare the counts together with the conditional
+percentiles. The setup uses no access token or private frames.
+
+To reproduce on an isolated development host with FFmpeg and Chromium installed:
+
+```sh
+(cd frontend && npm ci && npm run build)
+python -m pip install 'aiohttp>=3.11,<4' 'playwright>=1.51,<2'
+python scripts/benchmark_browser_transport.py --chromium "$(command -v chromium)"
+```
+
+Omit `--chromium` if you use Playwright's own installed headless browser.
+The workflow is a fixture check and report, not a fixed performance gate.
