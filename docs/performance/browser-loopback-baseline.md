@@ -29,3 +29,16 @@ python scripts/benchmark_browser_transport.py
 ```
 
 Requires Python 3.12, Node.js 20 for the recorded run, and FFmpeg. The probe binds only to local loopback and uses no credentials or private footage.
+
+## Bounded in-flight frames: measured follow-up
+
+[Run and logs](https://github.com/tahadeab-ai/ai-smart-camera/actions/runs/49611519309) · [Raw report](https://github.com/tahadeab-ai/ai-smart-camera/actions/runs/49611519309/artifacts/16913108119) · Code: `eb4ae215b73e560159a9a5f5d51f0ea5aecc6a12`. Same Chromium version, synthetic fixture, viewport, two profiles, eight-second window, and three runs per profile. The browser now allows up to two submitted frames without a completed response, avoids starting a new encode when both slots are occupied, and stops a silent stream instead of sending indefinitely.
+
+| Metric | Normal, before → after | Weak, before → after |
+|---|---:|---:|
+| Decoded images / sent per run | 97/97 → 97/97 | 12/97 → 12/14 |
+| Image decode events per second | 12.12 → 12.12 | 1.50 → 1.50 |
+| Send → metadata P95 | 22.1–22.3 → 21.8–22.1 ms | 6926.9–6928.1 → 1284.1–1284.5 ms |
+| Send → decode P95 | 25.1 → 24.5–25.0 ms | 6599.7–6600.5 → 1474.0–1474.4 ms |
+
+The fix reduces frame age without increasing weak-link throughput. Fewer frames are sent; each run still displays 12 images on the weak profile. Higher weak-link FPS would require reducing the bytes per frame or increasing bandwidth. Evaluate compression and inference accuracy together on the real backend before changing the image quality or resolution defaults. These timings exclude physical camera capture and YOLO and do not predict performance on a particular phone or tunnel.
