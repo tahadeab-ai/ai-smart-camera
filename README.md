@@ -6,7 +6,7 @@
 [![Docker Build & Runtime](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg)](https://fastapi.tiangolo.com/)
 [![React 18](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-61dafb.svg)](https://react.dev/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
 [![Model-YOLOv8](https://img.shields.io/badge/Model-YOLOv8%20%7C%20YOLO11-orange.svg)](https://docs.ultralytics.com/)
 [![Supervision](https://img.shields.io/badge/Vision-Roboflow%20Supervision-green.svg)](https://supervision.roboflow.com/)
@@ -184,5 +184,6 @@ python benchmarks/benchmark.py --model yolov8n --device cpu --runs 30
 
 ## 9. License
 
-This project is open-source under the [MIT License](LICENSE). 
-YOLO weights are loaded dynamically from official sources under their respective upstream licenses ([AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)).
+Project-owned code on this branch is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Prior MIT-licensed revisions retain their original terms; see the [historical MIT license](docs/licenses/legacy-mit.txt).
+
+The Ultralytics runtime and stock weights retain their upstream terms. See [third-party notices](THIRD_PARTY_NOTICES.md) for attribution, model sources, and distribution notes.

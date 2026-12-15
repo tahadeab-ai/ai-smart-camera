@@ -8,7 +8,7 @@ version = "0.2.2"
 description = "Real-time edge-ready AI Camera with YOLO, Supervision, FastAPI, and React | Colab-First & Docker-Ready"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { text = "AGPL-3.0-only" }
 authors = [
     { name = "Taha Deab", email = "tahadeab@users.noreply.github.com" }
 ]
