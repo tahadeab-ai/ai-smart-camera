@@ -42,3 +42,20 @@ Requires Python 3.12, Node.js 20 for the recorded run, and FFmpeg. The probe bin
 | Send → decode P95 | 25.1 → 24.5–25.0 ms | 6599.7–6600.5 → 1474.0–1474.4 ms |
 
 The fix reduces frame age without increasing weak-link throughput. Fewer frames are sent; each run still displays 12 images on the weak profile. Higher weak-link FPS would require reducing the bytes per frame or increasing bandwidth. Evaluate compression and inference accuracy together on the real backend before changing the image quality or resolution defaults. These timings exclude physical camera capture and YOLO and do not predict performance on a particular phone or tunnel.
+
+## Real CPU detector: isolated browser follow-up
+
+[Docker and browser run](https://github.com/tahadeab-ai/ai-smart-camera/actions/runs/49623963442) · [Raw report](https://github.com/tahadeab-ai/ai-smart-camera/actions/runs/49623963442/artifacts/16921210170) · code `fbaced42843eb630ab13b2bb5c2b834438cb6e42`. The built React frontend streamed generated 640×480 frames to the actual FastAPI WebSocket and pinned YOLOv8n CPU weights, in the Docker container's isolated network namespace. Three eight-second Chromium runs per profile, with the two-frame limit enabled. The weak profile shapes the loopback TCP stream to 256 kbps up, 768 kbps down, and 75 ms one-way. The same view and workload were used across these six runs.
+
+| Metric | Unshaped | Weak |
+|---|---:|---:|
+| Frames submitted per eight seconds | 97–98 | 18–19 |
+| Non-skipped inference results received per run | 97 | 17 |
+| Annotated images decoded per run | 97 | 17 |
+| Decode events per second | 12.12 | 2.12 |
+| Send → detection metadata P95 | 25.9–30.4 ms | 966.7–981.6 ms |
+| Send → annotated image decode P95 | 28.3–36.1 ms | 1088.2–1092.4 ms |
+| Server frame processing P95 | 23.71–27.27 ms | 21.82–36.49 ms |
+| Server input queue P95 | 0.19 ms | 0.19–0.48 ms |
+
+Values are ranges across run-level P95s for in-window observations. Server processing includes the server-side frame pipeline, not just the model forward pass. The weak link's delay substantially exceeds measured server processing or server queue time in this fixture. The echo fixture and real backend use different protocols and annotated output sizes, so their numbers are not a real-model before/after comparison. This test proves the inference path ran, not that the detector finds products accurately: the generated source has no labeled objects, and no phone or production tunnel was used.
