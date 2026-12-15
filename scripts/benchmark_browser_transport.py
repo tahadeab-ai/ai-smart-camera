@@ -41,6 +41,8 @@ INSTRUMENT = """
           }
         } else if (data instanceof ArrayBuffer && data.byteLength > 4) {
           receivedId = new DataView(data).getUint32(0);
+          const record = records.get(receivedId);
+          if (record && record.binary === undefined) record.binary = performance.now();
         }
       });
     }
@@ -52,7 +54,8 @@ INSTRUMENT = """
       return super.send(data);
     }
   };
-  window.addEventListener('load', ({target}) => {
+  // The document's capture path sees image loads; this event never reaches Window.
+  document.addEventListener('load', ({target}) => {
     if (!(target instanceof HTMLImageElement) ||
         target.alt !== 'AI Smart Camera Real-Time Feed') return;
     const r = records.get(urls.get(target.currentSrc));
@@ -139,6 +142,7 @@ def summarize(records, seconds):
     decode_ms = [r["decoded"] - r["sent"] for r in sent if r.get("decoded", end) < end]
     return {
         "sent": len(sent), "metadata_in_window": len(meta_ms),
+        "binary_in_window": sum(r.get("binary", end) < end for r in sent),
         "decoded_in_window": len(decoded), "decoded_fps": round(len(decoded) / seconds, 2),
         "upload_jpeg_bytes_p50": percentile([r["bytes"] for r in sent], 0.5),
         "send_to_metadata_ms_p50": percentile(meta_ms, 0.5),
@@ -206,7 +210,10 @@ async def measure(args, video):
                                 records = await page.evaluate("window.browserBenchmarkRecords()")
                                 summary = summarize(records, args.seconds)
                                 if not summary["decoded_in_window"]:
-                                    raise RuntimeError("No correlated annotated JPEG decoded in the window")
+                                    raise RuntimeError(
+                                        f"No correlated annotated JPEG decoded "
+                                        f"(up={upload}, down={download}, one_way_ms={latency}): {summary}"
+                                    )
                                 results.append({
                                     "upload_kbps": upload, "download_kbps": download,
                                     "one_way_ms": latency, **summary,
