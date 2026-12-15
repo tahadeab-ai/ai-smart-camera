@@ -75,6 +75,71 @@ describe('useWebSocket', () => {
     expect(result.current.isConnected).toBe(true);
   });
 
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff]);
+
+  function annotated(id: number): ArrayBuffer {
+    const buffer = new ArrayBuffer(7);
+    new DataView(buffer).setUint32(0, id);
+    new Uint8Array(buffer, 4).set(jpeg);
+    return buffer;
+  }
+
+  it('bounds in-flight frames even if bufferedAmount is zero and waits for image bytes', async () => {
+    const { result } = renderHook(() => useWebSocket());
+    await act(async () => { await result.current.connect(); });
+    const ws = MockWebSocket.instances[0];
+
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.sendFrame(jpeg)).toBe(false);
+    expect(ws.send).toHaveBeenCalledTimes(2);
+
+    act(() => ws.onmessage?.({ data: JSON.stringify({ type: 'detection', frame_id: 2 }) }));
+    expect(result.current.canSendFrame()).toBe(false);
+    act(() => ws.onmessage?.({ data: annotated(99) }));
+    expect(result.current.canSendFrame()).toBe(false);
+
+    // A newer image retires the older result the server may have replaced.
+    act(() => ws.onmessage?.({ data: annotated(2) }));
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.canSendFrame()).toBe(false);
+  });
+
+  it('uses metadata as the terminal response when image streaming is disabled', async () => {
+    const { result } = renderHook(() => useWebSocket());
+    await act(async () => { await result.current.connect(); });
+    const ws = MockWebSocket.instances[0];
+    result.current.sendConfig({ return_annotated_frame: false });
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.canSendFrame()).toBe(false);
+    act(() => ws.onmessage?.({ data: JSON.stringify({ type: 'detection', frame_id: 1 }) }));
+    expect(result.current.canSendFrame()).toBe(true);
+  });
+
+  it('stops a stalled socket instead of releasing credits into its backlog', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const { result } = renderHook(() => useWebSocket());
+    await act(async () => { await result.current.connect(); });
+    const old = MockWebSocket.instances[0];
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    now.mockReturnValue(9000);
+
+    act(() => { expect(result.current.sendFrame(jpeg)).toBe(false); });
+    expect(old.send).toHaveBeenCalledTimes(2);
+    expect(old.close).toHaveBeenCalledTimes(1);
+    expect(result.current.isConnected).toBe(false);
+    expect(result.current.error).toContain('stopped returning frames');
+
+    await act(async () => { await result.current.connect(); });
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    expect(result.current.sendFrame(jpeg)).toBe(true);
+    act(() => old.onmessage?.({ data: annotated(4) }));
+    expect(result.current.canSendFrame()).toBe(false);
+  });
+
   it('never puts permanent token into the WebSocket URL query string', async () => {
     ApiClient.setToken('super-secret-permanent-master-token');
     const { result } = renderHook(() => useWebSocket());

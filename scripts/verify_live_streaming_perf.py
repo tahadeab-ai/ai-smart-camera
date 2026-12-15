@@ -54,7 +54,9 @@ async def verify_streaming_performance(
     duration_seconds: float = 5.0,
     target_send_fps: float = 15.0,
 ):
-    """Executes live end-to-end streaming test over HTTP/WSS for a fixed test window."""
+    """Measure client send-to-receive timing; not browser display or camera performance."""
+    if not 0 < duration_seconds <= 300 or not 0 < target_send_fps <= 60:
+        raise ValueError("Use a test duration of (0, 300] seconds and a rate of (0, 60] FPS")
     print("=" * 65)
     print("AI SMART CAMERA v0.3.0 LIVE STREAMING PERFORMANCE TEST")
     print(f"Target:             {base_url}")
@@ -78,14 +80,14 @@ async def verify_streaming_performance(
         async with session.post(ticket_url, headers=headers) as resp:
             ticket_data = await resp.json()
             print(f"[2] WS Ticket request: HTTP {resp.status}")
-            assert resp.status == 200, f"Failed ticket issuance: {ticket_data}"
+            assert resp.status == 200, "WebSocket ticket issuance failed"
             ticket = ticket_data["ticket"]
-            print(f"    Ticket acquired: {ticket[:8]}... (expires in {ticket_data['expires_in']}s)")
+            print("    Ephemeral ticket acquired (not logged).")
 
         # 3. Connect to WebSocket stream
         ws_url = base_url.replace("http://", "ws://").replace("https://", "wss://")
         ws_endpoint = f"{ws_url}/api/v1/stream?ticket={ticket}"
-        print(f"[3] Connecting to WebSocket: {ws_endpoint}")
+        print("[3] Connecting to the stream with the ephemeral ticket.")
 
         test_origin = base_url
         async with session.ws_connect(ws_endpoint, headers={"Origin": test_origin}) as ws:
@@ -118,6 +120,9 @@ async def verify_streaming_performance(
             queue_latencies: list[float] = []
             server_latencies: list[float] = []
             paired_frame_ids: list[int] = []
+            send_times: dict[int, float] = {}
+            metadata_receive_ms: dict[int, float] = {}
+            jpeg_receive_ms: dict[int, float] = {}
 
             is_sending_active = True
             latest_meta_frame_id = None
@@ -128,17 +133,27 @@ async def verify_streaming_performance(
                 while True:
                     try:
                         msg = await asyncio.wait_for(ws.receive(), timeout=3.0)
+                        received_at = time.perf_counter()
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             data = json.loads(msg.data)
                             if data.get("type") in ("detection", "metadata"):
                                 received_metadata.append(data)
                                 latest_meta_frame_id = data.get("frame_id")
+                                if latest_meta_frame_id in send_times:
+                                    metadata_receive_ms.setdefault(
+                                        latest_meta_frame_id,
+                                        (received_at - send_times[latest_meta_frame_id]) * 1000,
+                                    )
                                 queue_latencies.append(data.get("queue_latency_ms", 0.0))
                                 server_latencies.append(data.get("latency_ms", 0.0))
                         elif msg.type == aiohttp.WSMsgType.BINARY:
                             raw = msg.data
                             if len(raw) >= 4:
                                 resp_fid = struct.unpack("!I", raw[:4])[0]
+                                if resp_fid in send_times:
+                                    jpeg_receive_ms.setdefault(
+                                        resp_fid, (received_at - send_times[resp_fid]) * 1000
+                                    )
                                 received_jpegs.append((resp_fid, raw[4:]))
                                 # Strict pairing validation: verify matching frame_id
                                 if latest_meta_frame_id is not None:
@@ -169,6 +184,7 @@ async def verify_streaming_performance(
                 frame_bytes = test_frames[frame_id_counter % len(test_frames)]
                 frame_id_counter += 1
                 header = struct.pack("!I", frame_id_counter)
+                send_times[frame_id_counter] = time.perf_counter()
                 await ws.send_bytes(header + frame_bytes)
                 sent_frames += 1
                 await asyncio.sleep(send_interval)
@@ -184,13 +200,22 @@ async def verify_streaming_performance(
     print("STREAMING PERFORMANCE TEST RESULTS (FIXED TEST WINDOW)")
     print("=" * 65)
     processed_count = len(received_metadata)
-    displayed_count = len(received_jpegs)
+    jpeg_count = len(received_jpegs)
 
     print(f"Test Duration:           {total_duration:.2f} s")
     print(f"Client Sent Frames:      {sent_frames} (target cadence: {target_send_fps:.1f} FPS)")
     print(f"Server Processed Frames: {processed_count}")
-    print(f"Server Returned JPEGs:   {displayed_count}")
+    print(f"Server Returned JPEGs:   {jpeg_count}")
     print(f"Strictly Paired Frames:  {len(paired_frame_ids)}")
+
+    for label, timings in (
+        ("Metadata received", metadata_receive_ms),
+        ("Annotated JPEG received", jpeg_receive_ms),
+    ):
+        if timings:
+            p50, p95 = np.percentile(list(timings.values()), [50, 95])
+            print(f"Send → {label}: p50={p50:.2f} ms, p95={p95:.2f} ms (n={len(timings)})")
+    print("Client timings exclude browser capture, decoding, and display.")
 
     if received_metadata:
         last_meta = received_metadata[-1]
@@ -214,12 +239,12 @@ async def verify_streaming_performance(
 
         # Verification Assertions
         assert processed_count > 0, "No metadata received during test window!"
-        assert displayed_count > 0, "No JPEG frames received during test window!"
-        assert abs(displayed_count - processed_count) <= 1, f"Metadata ({processed_count}) and JPEG ({displayed_count}) count divergence!"
-        assert len(paired_frame_ids) == displayed_count, "Frame ID pairing mismatch detected!"
+        assert jpeg_count > 0, "No JPEG frames received during test window!"
+        assert abs(jpeg_count - processed_count) <= 1, f"Metadata ({processed_count}) and JPEG ({jpeg_count}) count divergence!"
+        assert len(paired_frame_ids) == jpeg_count, "Frame ID pairing mismatch detected!"
         assert mean_queue_lag < 100.0, f"Mean queue latency too high: {mean_queue_lag:.2f} ms"
 
-        print("\n[SUCCESS] Decoupled streaming engine verified! Strict pairing & zero latency drift.")
+        print("\n[SUCCESS] Frame pairing and the configured queue-dwell check passed.")
     else:
         raise RuntimeError("Zero frames processed during streaming test window!")
 

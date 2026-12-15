@@ -1,0 +1,64 @@
+name: Browser loopback transport benchmark
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'scripts/benchmark_browser_transport.py'
+      - 'scripts/shape_loopback_stream.py'
+      - '.github/workflows/browser-loopback-benchmark.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-loopback-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the actual React frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Install benchmark-only dependencies
+        run: pip install 'aiohttp==3.14.5' 'playwright==1.66.0'
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | sed -n '1p'
+      - name: Compare normal and constrained loopback profiles
+        run: |
+          if chrome="$(command -v google-chrome || command -v chromium)" && "$chrome" --version; then
+            python scripts/benchmark_browser_transport.py --chromium "$chrome" | tee browser-loopback-report.txt
+          else
+            echo 'System Chromium unavailable; installing Playwright headless Chromium.'
+            python -m playwright install --with-deps --only-shell chromium
+            python scripts/benchmark_browser_transport.py | tee browser-loopback-report.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-loopback-report
+          path: browser-loopback-report.txt
+          retention-days: 7

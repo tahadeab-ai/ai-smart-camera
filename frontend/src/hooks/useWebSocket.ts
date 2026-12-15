@@ -12,6 +12,9 @@ const INITIAL_RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 30000;
 const RECONNECT_FACTOR = 1.5;
 const MAX_RECONNECT_ATTEMPTS = 5;
+// Socket bufferedAmount cannot see bytes already queued beyond the browser.
+const MAX_IN_FLIGHT_FRAMES = 2;
+const FRAME_RESPONSE_TIMEOUT_MS = 8000;
 
 interface PendingResetRequest {
   resolve: (success: boolean) => void;
@@ -23,6 +26,8 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
 
   const wsRef = useRef<WebSocket | null>(null);
   const frameIdRef = useRef<number>(0);
+  const pendingFramesRef = useRef(new Map<number, { sentAt: number; expectsImage: boolean }>());
+  const expectsImageRef = useRef(true);
   const lastObjectUrlRef = useRef<string | null>(null);
   const isManualDisconnectRef = useRef<boolean>(false);
   const reconnectAttemptsRef = useRef<number>(0);
@@ -84,6 +89,8 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
         const ws = new WebSocket(url.toString());
         ws.binaryType = 'arraybuffer';
         wsRef.current = ws;
+        pendingFramesRef.current.clear();
+        expectsImageRef.current = config?.return_annotated_frame ?? true;
 
         const connectionTimeout = window.setTimeout(() => {
           if (!isSettled && ws.readyState !== WebSocket.OPEN) {
@@ -104,18 +111,34 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
           settle(true);
         };
 
+      // Completed responses are ordered. The server can replace older inputs
+      // or outputs in its latest-frame queues, so retire those credits as well.
+      const completeThrough = (frameId: number) => {
+        const pending = pendingFramesRef.current;
+        if (!pending.has(frameId)) return;
+        for (const id of pending.keys()) {
+          if (id <= frameId) pending.delete(id);
+        }
+      };
       ws.onmessage = (event: MessageEvent) => {
+        if (wsRef.current !== ws) return;
         if (typeof event.data === 'string') {
           try {
             const data = JSON.parse(event.data);
-            if (data.type === 'detection' && onMetadata) {
-              onMetadata(data as StreamMetadata);
+            if (data.type === 'detection') {
+              const frame = pendingFramesRef.current.get(data.frame_id);
+              if (frame && !frame.expectsImage) completeThrough(data.frame_id);
+              onMetadata?.(data as StreamMetadata);
+            } else if (data.type === 'error') {
+              // Control errors may overtake older inference results.
+              pendingFramesRef.current.delete(data.frame_id);
             } else if (data.type === 'reset_tracker_ack') {
               const reqId = data.request_id as string | undefined;
               if (reqId && pendingResetRequestsRef.current.has(reqId)) {
                 const entry = pendingResetRequestsRef.current.get(reqId)!;
                 clearTimeout(entry.timer);
                 pendingResetRequestsRef.current.delete(reqId);
+                pendingFramesRef.current.clear();
                 console.debug(`Backend tracker reset confirmed for request ${reqId}`);
                 entry.resolve(true);
               } else if (!reqId) {
@@ -128,9 +151,11 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
           }
         } else if (event.data instanceof ArrayBuffer) {
           // Binary message: [4 bytes frame_id] + [JPEG bytes]
-          if (event.data.byteLength > 4 && onAnnotatedFrame) {
+          if (event.data.byteLength > 4) {
             const view = new DataView(event.data);
             const frameId = view.getUint32(0, false);
+            completeThrough(frameId);
+            if (!onAnnotatedFrame) return;
             const jpegBlob = new Blob([event.data.slice(4)], { type: 'image/jpeg' });
             const url = URL.createObjectURL(jpegBlob);
 
@@ -144,6 +169,11 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
 
       ws.onclose = (event) => {
         clearTimeout(connectionTimeout);
+        if (wsRef.current !== ws) {
+          settle(false);
+          return;
+        }
+        pendingFramesRef.current.clear();
         setIsConnected(false);
         cleanupLastObjectUrl();
 
@@ -233,21 +263,30 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
       wsRef.current.close();
       wsRef.current = null;
     }
+    pendingFramesRef.current.clear();
     cleanupLastObjectUrl();
     setIsConnected(false);
   }, [cleanupLastObjectUrl]);
 
-  // Send binary frame with frame_id and backpressure prevention
-  const sendFrame = useCallback((jpegBytes: Uint8Array): boolean => {
+  const canSendFrame = useCallback((): boolean => {
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    const pending = pendingFramesRef.current;
+    const oldest = pending.values().next().value;
+    if (oldest && performance.now() - oldest.sentAt >= FRAME_RESPONSE_TIMEOUT_MS) {
+      // Expiring credits on the same silent socket would just rebuild the backlog.
+      disconnect();
+      setError('The stream stopped returning frames. Start the stream again to reconnect.');
       return false;
     }
+    return pending.size < MAX_IN_FLIGHT_FRAMES;
+  }, [disconnect]);
 
-    // Backpressure check: Drop frame if client buffer is congested
-    if (ws.bufferedAmount > 256 * 1024) {
-      return false;
-    }
+  // Recheck after asynchronous camera capture/encoding.
+  const sendFrame = useCallback((jpegBytes: Uint8Array, onSent?: (frameId: number, sentAt: number) => void): boolean => {
+    if (!canSendFrame()) return false;
+    const ws = wsRef.current;
+    if (!ws || ws.bufferedAmount > 256 * 1024) return false;
 
     frameIdRef.current += 1;
     const frameId = frameIdRef.current;
@@ -257,15 +296,26 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     view.setUint32(0, frameId, false);
     buffer.set(jpegBytes, 4);
 
-    ws.send(buffer);
+    const sentAt = performance.now();
+    pendingFramesRef.current.set(frameId, { sentAt, expectsImage: expectsImageRef.current });
+    try {
+      ws.send(buffer);
+    } catch {
+      pendingFramesRef.current.delete(frameId);
+      return false;
+    }
+    onSent?.(frameId, sentAt);
     return true;
-  }, []);
+  }, [canSendFrame]);
 
   // Update server stream configuration
   const sendConfig = useCallback((newConfig: Partial<StreamConfig>) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'config', ...newConfig }));
+      if (newConfig.return_annotated_frame !== undefined) {
+        expectsImageRef.current = newConfig.return_annotated_frame;
+      }
     }
   }, []);
 
@@ -318,6 +368,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     connect,
     disconnect,
     sendFrame,
+    canSendFrame,
     sendConfig,
     sendResetTracker,
     getBufferedAmount,
