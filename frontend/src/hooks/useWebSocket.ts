@@ -238,7 +238,7 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
   }, [cleanupLastObjectUrl]);
 
   // Send binary frame with frame_id and backpressure prevention
-  const sendFrame = useCallback((jpegBytes: Uint8Array): boolean => {
+  const sendFrame = useCallback((jpegBytes: Uint8Array, onSent?: (frameId: number, sentAt: number) => void): boolean => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       return false;
@@ -257,7 +257,9 @@ export function useWebSocket(options: UseWebSocketOptions = {}) {
     view.setUint32(0, frameId, false);
     buffer.set(jpegBytes, 4);
 
+    const sentAt = onSent ? performance.now() : 0;
     ws.send(buffer);
+    onSent?.(frameId, sentAt);
     return true;
   }, []);
 

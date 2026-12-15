@@ -95,7 +95,8 @@ export interface SessionAnalyticsData {
   clientDroppedFrames: number; // Canonical total client drops (captureBusy + bufferCongested + sendFailed)
   serverDroppedFrames: number; // Server worker queue replacement drops
   processedFrames: number;
-  displayedFrames: number; // Frames decoded and painted by the browser (<img onLoad>)
+  displayedFrames: number; // Correlated annotated frames decoded in the browser (<img onLoad>)
+  annotationTiming?: import('../utils/annotationTiming').AnnotationTimingSummary;
   droppedFrames: number; // Total dropped frames (serverDroppedFrames + clientDroppedFrames)
   avgLatencyMs: number;
   avgFps: number; // Actual average client displayed/rendered FPS
