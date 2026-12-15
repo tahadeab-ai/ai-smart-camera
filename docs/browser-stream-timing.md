@@ -16,3 +16,25 @@ capture rate, model, duration and warm-up, then repeat under an unconstrained an
 a constrained network. Report which link was shaped, its configured limits and
 any failed runs. These metrics alone are not a mobile-device benchmark or an
 indicator of a particular bottleneck.
+
+## Repeatable loopback profiles
+
+Run the app's combined frontend/backend on `127.0.0.1:7861` in an authorized
+test environment. Keep the app's allowed browser and WebSocket origin at
+`http://localhost:7860`. Open the app through the proxy at that URL for both
+profiles, with an isolated browser profile and no personal camera frames.
+Run one proxy profile at a time:
+
+```sh
+python3 scripts/shape_loopback_stream.py
+python3 scripts/shape_loopback_stream.py --upload-kbps 256 --download-kbps 768 --one-way-ms 75
+```
+
+The second profile adds 75 ms per direction (about 150 ms round trip before
+serialization) and independently paces upload and download bytes. These
+are controlled transport conditions, not a cellular network simulation.
+The proxy binds and forwards on IPv4 loopback only, does not capture content,
+and should not be exposed through a tunnel. For a transport-only probe use
+`scripts/verify_live_streaming_perf.py` with the configured test access token
+in its environment; it does not measure browser decoding. For the browser
+run, use synthetic fake-camera media and record the app telemetry separately.
