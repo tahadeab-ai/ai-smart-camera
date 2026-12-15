@@ -229,6 +229,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
     connect: connectWs,
     disconnect: disconnectWs,
     sendFrame,
+    canSendFrame,
     sendConfig,
     sendResetTracker,
     getBufferedAmount,
@@ -299,8 +300,8 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
         return;
       }
 
-      // 3. High-water mark guard: skip if browser socket queue is congested (>64KB)
-      if (getBufferedAmount() > HIGH_WATER_MARK) {
+      // 3. Avoid encoding fresh frames while the transport is already full.
+      if (!canSendFrame() || getBufferedAmount() > HIGH_WATER_MARK) {
         sessionStatsRef.current.bufferCongestedDrops += 1;
         const total =
           sessionStatsRef.current.captureBusyDrops +
@@ -344,6 +345,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
     };
   }, [
     annotationTiming,
+    canSendFrame,
     captureFrameJpeg,
     config.jpeg_quality,
     getBufferedAmount,
