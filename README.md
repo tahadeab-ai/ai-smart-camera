@@ -15,7 +15,7 @@
 
 ## 1. Project Introduction
 
-**AI Smart Camera v0.2.2** is an enterprise-grade, edge-ready Computer Vision web application delivering real-time object detection, classification, annotation, and counting. 
+**AI Smart Camera** is a browser-based application for detecting, annotating, and counting objects. Inference runs on the FastAPI server, not on the phone or in the browser.
 
 The **React 18 + TypeScript + Vite** frontend captures frames from a compatible mobile or desktop browser and sends them over a **WebSocket** to the **FastAPI** server for model inference. Camera access requires browser permission and a secure context (HTTPS or localhost).
 
@@ -177,7 +177,10 @@ python benchmarks/benchmark.py --model yolov8n --device cpu --runs 30
 - [Security Architecture & Threat Model](docs/security.md)
 - [Engineering Audit v0.2.1](docs/audit_v0.2.1.md)
 - [Reproducibility Guide](docs/reproducibility.md)
-- [Benchmark Methodology & Results](docs/benchmark_methodology.md)
+- [Colab server-side benchmark methodology and results](docs/benchmark_methodology.md)
+- [Synthetic browser loopback transport benchmark](.github/workflows/browser-loopback-benchmark.yml)
+
+Colab timings cover server-side inference and pipeline measurements. The loopback benchmark uses generated frames and controlled network profiles. Neither measures camera performance on a physical phone.
 - [Model Card & Licensing](docs/model_card.md)
 
 ---
