@@ -10,9 +10,9 @@ for _mod in ("ultralytics", "supervision", "cv2"):
     if _mod not in sys.modules:
         sys.modules[_mod] = MagicMock()
 
-from app.api.schemas.system import ModelSwitchRequest
-from app.config import AppSettings
-from app.services.ticket_manager import TicketManager
+from app.api.schemas.system import ModelSwitchRequest  # noqa: E402
+from app.config import AppSettings  # noqa: E402
+from app.services.ticket_manager import TicketManager  # noqa: E402
 
 
 def test_fail_closed_auth_without_access_token() -> None:
