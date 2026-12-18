@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -34,6 +34,8 @@ class AppSettings(BaseSettings):
 
     # Security & Rate Limiting
     access_token: str | None = None
+    allow_insecure_local_dev: bool = False
+    enable_docs: bool = False
     max_concurrent_streams: int = 5
     max_upload_size_mb: int = 20
     max_ws_frame_size_mb: float = 2.0
@@ -63,6 +65,22 @@ class AppSettings(BaseSettings):
         if isinstance(v, str):
             return v.upper()
         return v
+
+    @model_validator(mode="after")
+    def validate_auth_configuration(self) -> "AppSettings":
+        """Enforce fail-closed auth unless explicit local-only dev mode is enabled."""
+        if not self.access_token or not self.access_token.strip():
+            if not self.allow_insecure_local_dev:
+                raise ValueError(
+                    "ACCESS_TOKEN must be set in production mode. "
+                    "Set ALLOW_INSECURE_LOCAL_DEV=true (with APP_HOST=127.0.0.1) for local development."
+                )
+            if self.app_host not in ("127.0.0.1", "localhost", "::1"):
+                raise ValueError(
+                    "ALLOW_INSECURE_LOCAL_DEV=true is only permitted when APP_HOST is bound to "
+                    "127.0.0.1, localhost, or ::1."
+                )
+        return self
 
 
 # Global singleton instance

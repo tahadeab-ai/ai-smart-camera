@@ -79,7 +79,7 @@ def run_app() -> None:
             share=args.share,
             theme=APP_THEME,
             css=APP_CSS,
-            show_error=True,
+            show_error=False,
         )
         return
 

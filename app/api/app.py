@@ -105,13 +105,14 @@ class ContentSizeLimitMiddleware:
 
 def create_app() -> FastAPI:
     """Builds and configures the FastAPI application."""
+    docs_enabled = settings.enable_docs or settings.allow_insecure_local_dev
     app = FastAPI(
         title="AI Smart Camera API",
         description="High-performance edge-ready Computer Vision backend with YOLO, Supervision, and WebSockets.",
         version="0.2.2",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/api/v1/openapi.json",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/api/v1/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
     )
 
