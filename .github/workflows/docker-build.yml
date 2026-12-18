@@ -53,6 +53,7 @@ jobs:
             --network none \
             --mount "type=bind,src=$SMOKE_WEIGHTS_DIR,dst=/app/models/weights,readonly" \
             -e APP_HOST=127.0.0.1 \
+            -e ALLOW_INSECURE_LOCAL_DEV=true \
             -e APP_PORT=7860 \
             -e MODEL_NAME=yolov8n \
             -e DEVICE=cpu \

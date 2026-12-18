@@ -49,7 +49,7 @@ class TicketManager:
         logger.debug("Issued single-use WS ticket (TTL: %.1fs): %s...", self.ttl_seconds, ticket_id[:8])
         return ticket_id
 
-    def consume_ticket(self, ticket_id: str) -> bool:
+    def consume_ticket(self, ticket_id: str, client_id: str | None = None) -> bool:
         """Atomically validates and consumes a ticket. Returns True if valid, False otherwise."""
         if not ticket_id:
             return False
@@ -63,6 +63,10 @@ class TicketManager:
 
             if ticket.expires_at < now:
                 logger.warning("Ticket validation failed: ticket expired.")
+                return False
+
+            if ticket.client_id is not None and ticket.client_id != client_id:
+                logger.warning("Ticket validation failed: client_id mismatch.")
                 return False
 
         logger.debug("Successfully consumed single-use WS ticket: %s...", ticket_id[:8])

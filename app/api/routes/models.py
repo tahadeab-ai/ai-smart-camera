@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 import yaml
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.dependencies import get_camera_service, verify_access_token
 from app.api.schemas.system import (
@@ -15,6 +15,7 @@ from app.api.schemas.system import (
 )
 from app.config import settings
 from app.services.camera_service import CameraService
+from app.services.rate_limiter import image_rate_limiter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/models", tags=["Models"])
@@ -76,10 +77,12 @@ async def list_models(
     dependencies=[Depends(verify_access_token)],
 )
 async def switch_model(
+    request: Request,
     payload: ModelSwitchRequest,
     camera_service: CameraService = Depends(get_camera_service),
 ) -> ModelSwitchResponse:
     """Thread-safely reloads and switches the active YOLO model."""
+    image_rate_limiter.check(request)
     try:
         res = camera_service.switch_model(
             model_name=payload.model_name, device=payload.device

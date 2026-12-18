@@ -1,5 +1,6 @@
 """FastAPI dependency injection and authentication helpers."""
 
+import secrets
 from typing import Annotated
 
 from fastapi import Header, HTTPException, status
@@ -44,7 +45,7 @@ async def verify_access_token(
     if not provided and authorization and authorization.startswith("Bearer "):
         provided = authorization[7:].strip()
 
-    if provided != expected:
+    if not provided or not secrets.compare_digest(provided, expected):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={

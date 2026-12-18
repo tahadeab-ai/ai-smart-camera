@@ -78,7 +78,8 @@ async def websocket_camera_stream(
     # 2. Validate single-use ticket if access token is required (no permanent token fallback)
     if settings.access_token:
         ticket = websocket.query_params.get("ticket")
-        if not ticket or not ticket_manager.consume_ticket(ticket):
+        client_host = websocket.client.host if websocket.client else None
+        if not ticket or not ticket_manager.consume_ticket(ticket, client_id=client_host):
             logger.warning("WebSocket rejected: invalid, expired, or missing single-use ticket.")
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return

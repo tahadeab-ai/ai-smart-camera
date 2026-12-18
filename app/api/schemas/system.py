@@ -1,6 +1,11 @@
 """Schemas for health, system status, and model metadata."""
 
-from pydantic import BaseModel, Field
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+from app.config import settings
 
 
 class HealthResponse(BaseModel):
@@ -46,11 +51,39 @@ class ModelListResponse(BaseModel):
     active_model: str
 
 
+def _get_allowed_models() -> set[str]:
+    """Load approved model names from the manifest file."""
+    manifest_path = Path(settings.manifest_path)
+    if manifest_path.exists():
+        with manifest_path.open("r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        models = data.get("models")
+        if isinstance(models, dict) and models:
+            return set(models.keys())
+    return {"yolov8n", "yolo11n"}
+
+
 class ModelSwitchRequest(BaseModel):
     """Payload to request an active model swap."""
 
     model_name: str = Field(..., example="yolo11n")
     device: str | None = Field(default=None, example="cpu")
+
+    @field_validator("model_name")
+    @classmethod
+    def validate_model_name(cls, v: str) -> str:
+        """Reject path traversal, URLs, and any model not in the manifest allowlist."""
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("model_name must not be empty.")
+        if ".." in cleaned or "/" in cleaned or "\\" in cleaned or "://" in cleaned:
+            raise ValueError("model_name must not contain path traversal or URL schemes.")
+        allowed = _get_allowed_models()
+        if cleaned not in allowed:
+            raise ValueError(
+                f"Model '{cleaned}' is not in the approved allowlist: {sorted(allowed)}"
+            )
+        return cleaned
 
 
 class ModelSwitchResponse(BaseModel):
