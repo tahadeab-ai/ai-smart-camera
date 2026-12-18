@@ -151,7 +151,7 @@ def test_websocket_ticket_single_use(mock_ws_service, monkeypatch):
     monkeypatch.setattr(settings, "access_token", "master-secret")
     client = TestClient(app)
 
-    ticket = ticket_manager.create_ticket(client_id="test-client")
+    ticket = ticket_manager.create_ticket(client_id="testclient")
 
     # First connection with ticket succeeds
     with client.websocket_connect(
@@ -204,7 +204,7 @@ def test_websocket_expired_ticket_rejection(mock_ws_service, monkeypatch):
     client = TestClient(app)
 
     # Issue ticket and artificially expire it
-    ticket = ticket_manager.create_ticket(client_id="test-client")
+    ticket = ticket_manager.create_ticket(client_id="testclient")
     with ticket_manager._lock:
         ticket_manager._tickets[ticket].expires_at = time.time() - 10.0
 
