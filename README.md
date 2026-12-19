@@ -5,7 +5,7 @@ AI Smart Camera is a browser-based object detection and counting project. A Reac
 [![CI](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/ci.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/ci.yml)
 [![Docker runtime checks](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml/badge.svg)](https://github.com/tahadeab-ai/ai-smart-camera/actions/workflows/docker-build.yml)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tahadeab-ai/ai-smart-camera/blob/main/notebooks/01_ai_smart_camera_colab.ipynb)
-[![Project license: MIT](https://img.shields.io/badge/Project%20license-MIT-yellow.svg)](LICENSE)
+[![Project license: AGPL-3.0-only](https://img.shields.io/badge/Project%20license-AGPL--3.0--only-blue.svg)](LICENSE)
 
 ## What you can do
 
@@ -88,6 +88,16 @@ The current branch is an integration build and reports version `0.2.2`; it is no
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and change review. Read the [architecture guide](docs/architecture.md), [reproducibility guide](docs/reproducibility.md), and [model card](docs/model_card.md) for design decisions and constraints. Contribution credit is recorded in [the repository's Git history](https://github.com/tahadeab-ai/ai-smart-camera/graphs/contributors).
 
+- [Colab server-side benchmark methodology and results](docs/benchmark_methodology.md)
+- [Synthetic browser loopback transport benchmark](.github/workflows/browser-loopback-benchmark.yml)
+
+Colab timings cover server-side inference and pipeline measurements. The loopback benchmark uses generated frames and controlled network profiles. Neither measures camera performance on a physical phone.
+- [Model Card & Licensing](docs/model_card.md)
+
+---
+
 ## Licensing
 
-This repository's project-authored software is provided under the [MIT License](LICENSE). Third-party libraries, model weights, and the artifacts built with them have separate terms. In particular, the manifest identifies the Ultralytics weights as AGPL-3.0; the repository's MIT license does not relicense them. See the [license notices](LICENSE), [model manifest](models/manifest.yaml), and [model card](docs/model_card.md).
+Project-owned code on this branch is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Prior MIT-licensed revisions retain their original terms; see the [historical MIT license](docs/licenses/legacy-mit.txt).
+
+The Ultralytics runtime and stock weights retain their upstream terms. See [third-party notices](THIRD_PARTY_NOTICES.md) for attribution, model sources, and distribution notes.

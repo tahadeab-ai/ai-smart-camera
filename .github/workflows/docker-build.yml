@@ -13,10 +13,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build Multi-Stage Docker Image
         run: |
@@ -53,6 +53,7 @@ jobs:
             --network none \
             --mount "type=bind,src=$SMOKE_WEIGHTS_DIR,dst=/app/models/weights,readonly" \
             -e APP_HOST=127.0.0.1 \
+            -e ALLOW_INSECURE_LOCAL_DEV=true \
             -e APP_PORT=7860 \
             -e MODEL_NAME=yolov8n \
             -e DEVICE=cpu \
@@ -105,6 +106,38 @@ jobs:
         run: |
           HTML_OUTPUT=$(docker exec ai-cam-test curl -s -f --max-time 5 http://127.0.0.1:7860/)
           echo "$HTML_OUTPUT" | grep -q "AI Smart Camera" && echo "Frontend served successfully."
+
+      - name: Measure mobile viewport against the offline detector
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/client-stream-timing'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          chrome="$(command -v google-chrome || command -v chromium)"
+          "$chrome" --version
+          python3 -m venv "$RUNNER_TEMP/browser-probe"
+          python="$RUNNER_TEMP/browser-probe/bin/python"
+          "$python" -m pip install 'aiohttp==3.14.5' 'playwright==1.66.0'
+          pid="$(docker inspect -f '{{.State.Pid}}' ai-cam-test)"
+          test "$pid" -gt 0
+          # Browser and shaper share only the network namespace of the existing
+          # network-disabled container; no publishing ports or contacting remote services.
+          sudo nsenter --target "$pid" --net -- sudo -H -u "$(id -un)" -- \
+            "$python" scripts/benchmark_browser_transport.py --real-backend \
+              --target-port 7860 --listen-port 3000 --chromium "$chrome" \
+            | tee browser-real-backend-report.txt
+
+      - name: Upload offline detector comparison
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/client-stream-timing'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-real-backend-report
+          path: browser-real-backend-report.txt
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Verify Container Application Logs
         if: always()

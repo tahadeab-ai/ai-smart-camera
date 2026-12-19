@@ -16,6 +16,7 @@ import { useCamera } from '../hooks/useCamera';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { StreamConfig, StreamMetadata, SessionAnalyticsData } from '../types';
 import { LiveHUD } from './LiveHUD';
+import { AnnotationTiming } from '../utils/annotationTiming';
 
 const HIGH_WATER_MARK = 64 * 1024; // 64 KB client socket backpressure threshold
 
@@ -46,7 +47,10 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
   const [targetFps, setTargetFps] = useState<number>(12);
   const [maxDimension, setMaxDimension] = useState<number>(640); // 640px = 480p default
   const [filterClassInput, setFilterClassInput] = useState<string>('');
-  const [annotatedFrameUrl, setAnnotatedFrameUrl] = useState<string | null>(null);
+  const [annotation, setAnnotation] = useState<{ url: string; frameId: number } | null>(null);
+  const [annotationTiming] = useState(() => new AnnotationTiming());
+  const timingEpoch = useRef(0);
+  const annotatedFrameUrl = annotation?.url;
   const [aspectRatio, setAspectRatio] = useState<number>(16 / 9);
   const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
@@ -146,16 +150,18 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
 
   // Note: onLoad indicates the browser has decoded and loaded the JPEG payload into the <img> element;
   // it measures the image load/decode event rather than a guaranteed hardware vsync compositor paint.
-  const handleImagePainted = useCallback(() => {
-    sessionStatsRef.current.displayed += 1;
+  const handleAnnotationLoaded = (event: React.SyntheticEvent<HTMLImageElement>) => {
+    if (!annotation || event.currentTarget.currentSrc !== annotation.url) return;
     const now = performance.now();
+    if (!annotationTiming.markDecoded(annotation.frameId, now)) return;
+    sessionStatsRef.current.displayed += 1;
     const timestamps = displayTimestampsRef.current;
     timestamps.push(now);
     // Retain timestamps across a rolling 5-second window for instantaneous render rate calculation
     while (timestamps.length > 0 && timestamps[0] < now - 5000) {
       timestamps.shift();
     }
-  }, []);
+  };
 
   const updateTelemetryCallback = useCallback(
     (meta: StreamMetadata) => {
@@ -201,6 +207,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
         sendFailedDrops: stats.sendFailedDrops,
         processedFrames: stats.processed,
         displayedFrames: stats.displayed,
+        annotationTiming: annotationTiming.summary(),
         droppedFrames: totalDropped,
         serverDroppedFrames: meta.dropped_frames ?? 0,
         clientDroppedFrames: totalClientDrops,
@@ -213,7 +220,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
         startTime: stats.startTime,
       });
     },
-    [onTelemetryUpdate]
+    [annotationTiming, onTelemetryUpdate]
   );
 
   const {
@@ -222,15 +229,16 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
     connect: connectWs,
     disconnect: disconnectWs,
     sendFrame,
+    canSendFrame,
     sendConfig,
     sendResetTracker,
     getBufferedAmount,
   } = useWebSocket({
     config,
     onMetadata: updateTelemetryCallback,
-    onAnnotatedFrame: (url) => {
+    onAnnotatedFrame: (url, frameId) => {
       if (!isSwitchingCameraRef.current) {
-        setAnnotatedFrameUrl(url);
+        setAnnotation({ url, frameId });
       }
     },
   });
@@ -292,8 +300,8 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
         return;
       }
 
-      // 3. High-water mark guard: skip if browser socket queue is congested (>64KB)
-      if (getBufferedAmount() > HIGH_WATER_MARK) {
+      // 3. Avoid encoding fresh frames while the transport is already full.
+      if (!canSendFrame() || getBufferedAmount() > HIGH_WATER_MARK) {
         sessionStatsRef.current.bufferCongestedDrops += 1;
         const total =
           sessionStatsRef.current.captureBusyDrops +
@@ -304,10 +312,14 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
       }
 
       isCapturingRef.current = true;
+      const captureStartedAt = performance.now();
+      const epoch = timingEpoch.current;
       try {
         const jpegBytes = await captureFrameJpeg(config.jpeg_quality / 100, maxDimension);
-        if (jpegBytes && !isSwitchingCameraRef.current) {
-          const sent = sendFrame(jpegBytes);
+        if (jpegBytes && epoch === timingEpoch.current && !isSwitchingCameraRef.current) {
+          const sent = sendFrame(jpegBytes, (frameId, sentAt) => {
+            annotationTiming.markSent(frameId, captureStartedAt, sentAt);
+          });
           if (sent) {
             sessionStatsRef.current.totalSent += 1;
           } else {
@@ -332,6 +344,8 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
       isCapturingRef.current = false;
     };
   }, [
+    annotationTiming,
+    canSendFrame,
     captureFrameJpeg,
     config.jpeg_quality,
     getBufferedAmount,
@@ -358,6 +372,8 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
   }, [disconnectWs, onStreamingStateChange, stopCamera]);
 
   const handleStart = async () => {
+    timingEpoch.current++;
+    annotationTiming.reset();
     setClientDropped(0);
     sessionStatsRef.current = {
       startTime: Date.now(),
@@ -382,9 +398,11 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
   };
 
   const handleStop = () => {
+    timingEpoch.current++;
+    annotationTiming.clearPending();
     stopCamera();
     disconnectWs();
-    setAnnotatedFrameUrl(null);
+    setAnnotation(null);
     setClientDropped(0);
     onStreamingStateChange?.(false);
   };
@@ -393,11 +411,13 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
   const handleToggleFacingMode = async () => {
     if (isSwitchingCameraRef.current || isCameraTransitioning) return;
     isSwitchingCameraRef.current = true;
+    timingEpoch.current++;
+    annotationTiming.clearPending();
     setSwitchError(null);
 
     try {
       // 1. Immediately drop any stale annotated frame so old results are never displayed
-      setAnnotatedFrameUrl(null);
+      setAnnotation(null);
       setClientDropped(0);
 
       // 2. If streaming, send reset_tracker with request_id and await ACK with timeout
@@ -491,7 +511,7 @@ export const LiveCameraView: React.FC<LiveCameraViewProps> = ({
             <img
               src={annotatedFrameUrl}
               alt="AI Smart Camera Real-Time Feed"
-              onLoad={handleImagePainted}
+              onLoad={handleAnnotationLoaded}
               className={`absolute inset-0 w-full h-full select-none pointer-events-none ${
                 fitMode === 'cover' ? 'object-cover' : 'object-contain'
               }`}
