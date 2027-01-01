@@ -101,3 +101,7 @@ Colab timings cover server-side inference and pipeline measurements. The loopbac
 Project-owned code on this branch is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Prior MIT-licensed revisions retain their original terms; see the [historical MIT license](docs/licenses/legacy-mit.txt).
 
 The Ultralytics runtime and stock weights retain their upstream terms. See [third-party notices](THIRD_PARTY_NOTICES.md) for attribution, model sources, and distribution notes.
+
+---
+
+**Author:** Taha Dhiab (`tahadeab60@gmail.com`) · [GitHub](https://github.com/tahadeab-ai) · [Hugging Face](https://huggingface.co/tahadhiab) · [LinkedIn](https://www.linkedin.com/in/taha-dhiab)
